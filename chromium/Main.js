@@ -79,6 +79,11 @@ const NETFLIX_WATCH_REGEX = /^https:\/\/www\.netflix\.com\/watch\/\d+/;
 const CONTROLLER_INIT_DELAY = 1500; // Reduced from 3000ms
 const CONTROLLER_HIDE_DELAY = 3000; // Hide controller after 3 seconds of inactivity
 const SUBTITLE_SETTINGS_ID = "netflix-subtitle-settings";
+const LANGUAGE_REACTOR_COMPATIBILITY_CLASS =
+  "nikflix-language-reactor-compatible";
+let languageReactorObserver = null;
+let languageReactorDockHideTimer = null;
+let languageReactorDockListenersReady = false;
 
 // script injecter to seek using progress bar
 function injectScript(fileName) {
@@ -99,6 +104,338 @@ injectScript("netflix-substitleChange.js");
  */
 function isOnNetflixWatch() {
   return NETFLIX_WATCH_REGEX.test(window.location.href);
+}
+
+/**
+ * Detect Language Reactor without depending on its private subtitle APIs.
+ * Its premium/ASR tracks stay owned and rendered by Language Reactor.
+ * @returns {boolean} True when Language Reactor has initialized on Netflix
+ */
+function isLanguageReactorPresent() {
+  const body = document.body;
+  if (!body) return false;
+
+  return (
+    body.classList.contains("lln-netflix") ||
+    body.classList.contains("lln-active") ||
+    Boolean(
+      document.querySelector(
+        "#lln-extension-controls, .lln-bottom-panel, .lln-vertical-view"
+      )
+    )
+  );
+}
+
+/**
+ * Hide only Nikflix's replacement player UI when Language Reactor is present.
+ * The restriction bypass remains active because it is independent of the UI.
+ */
+function syncLanguageReactorCompatibility() {
+  const languageReactorPresent = isLanguageReactorPresent();
+  const compatibilityWasActive = document.documentElement.classList.contains(
+    LANGUAGE_REACTOR_COMPATIBILITY_CLASS
+  );
+
+  document.documentElement.classList.toggle(
+    LANGUAGE_REACTOR_COMPATIBILITY_CLASS,
+    languageReactorPresent
+  );
+
+  if (languageReactorPresent && !compatibilityWasActive) {
+    state.subtitleSettingsOpen = false;
+    state.subtitleSettingsPanel?.classList.remove("visible");
+  }
+
+  syncLanguageReactorEpisodeControls(
+    languageReactorPresent && isOnNetflixWatch()
+  );
+}
+
+function setupLanguageReactorCompatibility() {
+  syncLanguageReactorCompatibility();
+
+  if (languageReactorObserver) {
+    languageReactorObserver.disconnect();
+  }
+
+  languageReactorObserver = new MutationObserver(
+    syncLanguageReactorCompatibility
+  );
+  languageReactorObserver.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["class"],
+  });
+  languageReactorObserver.observe(document.body, {
+    attributes: true,
+    attributeFilter: ["class"],
+  });
+}
+
+/**
+ * Keep episode navigation available without restoring Nikflix's bottom player
+ * controls, which would cover Language Reactor's subtitle panel.
+ * @param {boolean} shouldShow Whether the compact navigator should be present
+ */
+function syncLanguageReactorEpisodeControls(shouldShow) {
+  const existingControls = document.getElementById(
+    "nikflix-language-reactor-episode-controls"
+  );
+
+  if (!shouldShow) {
+    existingControls?.remove();
+    document.getElementById("netflix-episodes-list")?.remove();
+    state.episodesListOpen = false;
+    return;
+  }
+
+  const currentEpisodeId = getIdFromUrl();
+  if (!currentEpisodeId) return;
+
+  if (existingControls?.dataset.episodeId === currentEpisodeId) {
+    positionLanguageReactorDock(existingControls);
+    return;
+  }
+  existingControls?.remove();
+
+  const controls = document.createElement("nav");
+  controls.id = "nikflix-language-reactor-episode-controls";
+  controls.dataset.episodeId = currentEpisodeId;
+  controls.setAttribute("aria-label", "Episode navigation");
+  controls.innerHTML = `
+    <div class="nikflix-lr-seek-row">
+      <input id="nikflix-lr-seek" type="range" min="0" max="1000"
+        step="1" value="0" aria-label="Seek through video">
+      <span id="nikflix-lr-seek-time">00:00 / 00:00</span>
+    </div>
+    <div class="nikflix-lr-episode-row">
+      <button id="nikflix-lr-previous-episode" type="button"
+        title="Previous episode" aria-label="Previous episode" disabled>
+        <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+          <path fill="currentColor" d="M2 3h2v18H2V3Zm17.71.62C20.71 3 22 3.72 22 4.89v14.22c0 1.17-1.29 1.89-2.29 1.27L8.17 13.28a1.5 1.5 0 0 1 0-2.56L19.71 3.62ZM10 12l10 6.15V5.85L10 12Z"/>
+        </svg>
+      </button>
+      <button id="nikflix-lr-episodes-button" type="button"
+        title="Choose episode" aria-label="Choose episode">
+        <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+          <path fill="currentColor" d="M4 6h13v2H4V6Zm0 5h13v2H4v-2Zm0 5h13v2H4v-2Zm15-9 4 3-4 3V7Zm0 7 4 3-4 3v-6Z"/>
+        </svg>
+      </button>
+      <button id="nikflix-lr-next-episode" type="button"
+        title="Next episode" aria-label="Next episode" disabled>
+        <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+          <path fill="currentColor" d="M20 3h2v18h-2V3ZM4.29 3.62C3.29 3 2 3.72 2 4.89v14.22c0 1.17 1.29 1.89 2.29 1.27l11.54-7.1a1.5 1.5 0 0 0 0-2.56L4.29 3.62ZM4 18.15V5.85L14 12 4 18.15Z"/>
+        </svg>
+      </button>
+    </div>
+  `;
+
+  const seekInput = controls.querySelector("#nikflix-lr-seek");
+  const seekTime = controls.querySelector("#nikflix-lr-seek-time");
+  const previousButton = controls.querySelector(
+    "#nikflix-lr-previous-episode"
+  );
+  const episodesButton = controls.querySelector("#nikflix-lr-episodes-button");
+  const nextButton = controls.querySelector("#nikflix-lr-next-episode");
+
+  previousButton.addEventListener("click", () => {
+    const episodeId = previousButton.dataset.targetEpisodeId;
+    if (episodeId) navigateToEpisode(episodeId);
+  });
+
+  episodesButton.addEventListener("click", (event) => {
+    event.stopPropagation();
+    const panel = document.getElementById("netflix-episodes-list");
+    if (panel) {
+      panel.remove();
+      state.episodesListOpen = false;
+    } else {
+      showEpisodesList().then(() => {
+        showLanguageReactorDock(controls);
+        positionLanguageReactorDock(controls);
+      });
+    }
+  });
+
+  nextButton.addEventListener("click", () => {
+    const episodeId = nextButton.dataset.targetEpisodeId;
+    if (episodeId) navigateToEpisode(episodeId);
+  });
+
+  let seekFrame = null;
+  const seekToInputPosition = () => {
+    const video = document.querySelector("video");
+    const rawDuration = state.currentEpisodeDuration || video?.duration || 0;
+    const duration = Number.isFinite(rawDuration) ? rawDuration : 0;
+    if (!duration) return;
+
+    const targetSeconds = (Number(seekInput.value) / 1000) * duration;
+    seekTime.textContent = `${timeFormat(targetSeconds)} / ${timeFormat(
+      duration
+    )}`;
+
+    if (seekFrame !== null) cancelAnimationFrame(seekFrame);
+    seekFrame = requestAnimationFrame(() => {
+      window.dispatchEvent(
+        new CustomEvent("netflixSeekTo", {
+          detail: Math.round(targetSeconds * 1000),
+        })
+      );
+      seekFrame = null;
+    });
+  };
+
+  seekInput.addEventListener("pointerdown", () => {
+    controls.dataset.seeking = "true";
+    showLanguageReactorDock(controls);
+  });
+  seekInput.addEventListener("input", seekToInputPosition);
+  const finishSeeking = () => {
+    delete controls.dataset.seeking;
+  };
+  seekInput.addEventListener("pointerup", finishSeeking);
+  seekInput.addEventListener("pointercancel", finishSeeking);
+
+  document.body.appendChild(controls);
+  setupLanguageReactorDockInteraction();
+  positionLanguageReactorDock(controls);
+  updateLanguageReactorSeekDisplay(controls);
+
+  const progressTimer = setInterval(() => {
+    if (!controls.isConnected) {
+      clearInterval(progressTimer);
+      return;
+    }
+    updateLanguageReactorSeekDisplay(controls);
+  }, 250);
+
+  getAdjacentEpisodeIds().then(({ previousEpisodeId, nextEpisodeId }) => {
+    if (!controls.isConnected || getIdFromUrl() !== currentEpisodeId) return;
+
+    if (previousEpisodeId) {
+      previousButton.dataset.targetEpisodeId = previousEpisodeId;
+      previousButton.disabled = false;
+    }
+    if (nextEpisodeId) {
+      nextButton.dataset.targetEpisodeId = nextEpisodeId;
+      nextButton.disabled = false;
+    }
+  });
+}
+
+function getVisibleLanguageReactorBottomPanel() {
+  return Array.from(document.querySelectorAll(".lln-bottom-panel")).find(
+    (panel) => {
+      const rect = panel.getBoundingClientRect();
+      return (
+        rect.width > 0 &&
+        rect.height > 0 &&
+        rect.bottom > 0 &&
+        rect.top < window.innerHeight
+      );
+    }
+  );
+}
+
+function positionLanguageReactorDock(controls) {
+  if (!controls?.isConnected) return;
+
+  const bottomPanel = getVisibleLanguageReactorBottomPanel();
+  const panelRect = bottomPanel?.getBoundingClientRect();
+  const bottomOffset = panelRect
+    ? Math.max(12, window.innerHeight - panelRect.top + 12)
+    : 190;
+
+  controls.style.bottom = `${bottomOffset}px`;
+
+  const episodesPanel = document.getElementById("netflix-episodes-list");
+  if (episodesPanel) {
+    const episodesBottom = bottomOffset + controls.offsetHeight + 10;
+    episodesPanel.style.bottom = `${episodesBottom}px`;
+    episodesPanel.style.maxHeight = `${Math.max(
+      160,
+      window.innerHeight - episodesBottom - 20
+    )}px`;
+  }
+}
+
+function showLanguageReactorDock(controls) {
+  if (!controls?.isConnected) return;
+  if (languageReactorDockHideTimer) {
+    clearTimeout(languageReactorDockHideTimer);
+    languageReactorDockHideTimer = null;
+  }
+  controls.classList.add("visible");
+}
+
+function scheduleLanguageReactorDockHide(controls) {
+  if (languageReactorDockHideTimer) {
+    clearTimeout(languageReactorDockHideTimer);
+  }
+  languageReactorDockHideTimer = setTimeout(() => {
+    if (
+      controls?.isConnected &&
+      !controls.matches(":hover") &&
+      controls.dataset.seeking !== "true" &&
+      !document.getElementById("netflix-episodes-list")
+    ) {
+      controls.classList.remove("visible");
+    }
+  }, 650);
+}
+
+function handleLanguageReactorDockMouseMove(event) {
+  const controls = document.getElementById(
+    "nikflix-language-reactor-episode-controls"
+  );
+  if (!controls) return;
+
+  const bottomPanel = getVisibleLanguageReactorBottomPanel();
+  const panelTop = bottomPanel?.getBoundingClientRect().top || window.innerHeight;
+  const horizontalDistance = Math.abs(event.clientX - window.innerWidth / 2);
+  const inRevealZone =
+    event.clientY >= panelTop - 125 &&
+    horizontalDistance <= Math.min(480, window.innerWidth / 2);
+
+  if (inRevealZone || controls.matches(":hover")) {
+    positionLanguageReactorDock(controls);
+    showLanguageReactorDock(controls);
+  } else {
+    scheduleLanguageReactorDockHide(controls);
+  }
+}
+
+function setupLanguageReactorDockInteraction() {
+  if (languageReactorDockListenersReady) return;
+  languageReactorDockListenersReady = true;
+
+  document.addEventListener("mousemove", handleLanguageReactorDockMouseMove, {
+    passive: true,
+  });
+  window.addEventListener("resize", () => {
+    const controls = document.getElementById(
+      "nikflix-language-reactor-episode-controls"
+    );
+    if (controls) positionLanguageReactorDock(controls);
+  });
+}
+
+function updateLanguageReactorSeekDisplay(controls) {
+  if (!controls?.isConnected || controls.dataset.seeking === "true") return;
+
+  const video = document.querySelector("video");
+  const rawDuration = state.currentEpisodeDuration || video?.duration || 0;
+  const duration = Number.isFinite(rawDuration) ? rawDuration : 0;
+  const rawCurrentTime = video?.currentTime || 0;
+  const currentTime = Number.isFinite(rawCurrentTime) ? rawCurrentTime : 0;
+  const seekInput = controls.querySelector("#nikflix-lr-seek");
+  const seekTime = controls.querySelector("#nikflix-lr-seek-time");
+  if (!seekInput || !seekTime) return;
+
+  seekInput.value = duration
+    ? Math.round((Math.min(currentTime, duration) / duration) * 1000)
+    : 0;
+  seekInput.disabled = !duration;
+  seekTime.textContent = `${timeFormat(currentTime)} / ${timeFormat(duration)}`;
 }
 
 /**
@@ -245,7 +582,8 @@ async function showEpisodesList() {
     document.addEventListener("click", (e) => {
       if (
         !panel.contains(e.target) &&
-        !e.target.closest("#netflix-episodes-button")
+        !e.target.closest("#netflix-episodes-button") &&
+        !e.target.closest("#nikflix-lr-episodes-button")
       ) {
         panel.remove();
         state.episodesListOpen = false;
@@ -701,6 +1039,10 @@ function setupKeyboardShortcuts() {
   state.keyboardListener = function (e) {
     // Only handle events if we're on a Netflix watch page
     if (!isOnNetflixWatch()) return;
+
+    // Language Reactor owns subtitle navigation and playback shortcuts while it
+    // is present. Let those events reach it unchanged.
+    if (isLanguageReactorPresent()) return;
 
     // Don't capture keyboard events if user is typing in an input field
     if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
@@ -1318,7 +1660,7 @@ function addMediaController() {
   setupKeyboardShortcuts();
 
   setTimeout(() => {
-    if (videoAreaOverlay) {
+    if (videoAreaOverlay && !isLanguageReactorPresent()) {
       videoAreaOverlay.focus();
     }
   }, 500);
@@ -1327,6 +1669,7 @@ function addMediaController() {
   document.addEventListener("focusin", (e) => {
     if (
       state.isControllerAdded &&
+      !isLanguageReactorPresent() &&
       !e.target.closest("#mon-controleur-netflix") &&
       !e.target.closest("#netflix-subtitle-settings") &&
       e.target.tagName !== "INPUT" &&
@@ -1528,6 +1871,10 @@ const observerOptions = {
 };
 
 const observer = new MutationObserver((mutations) => {
+  // Language Reactor can initialize after Nikflix, so re-check whenever the
+  // Netflix player DOM changes.
+  syncLanguageReactorCompatibility();
+
   if (state.mutationTimeout) clearTimeout(state.mutationTimeout);
 
   // Handle restriction screen: remove it, resume video and show controller
@@ -1578,12 +1925,14 @@ const observer = new MutationObserver((mutations) => {
 
 if (document.readyState === "loading") {
   document.addEventListener("DOMContentLoaded", () => {
+    setupLanguageReactorCompatibility();
     setupKeyboardShortcuts();
 
     observer.observe(document.body, observerOptions);
     doYourJob();
   });
 } else {
+  setupLanguageReactorCompatibility();
   setupKeyboardShortcuts();
 
   observer.observe(document.body, observerOptions);
@@ -1782,54 +2131,55 @@ function getIdFromUrl() {
   return null;
 }
 
-function getNextEpisodeId() {
-  const curEpisodeId = getIdFromUrl(); // Get current episode ID from the URL
+async function getAdjacentEpisodeIds() {
+  const curEpisodeId = getIdFromUrl();
   if (!curEpisodeId) {
     console.log("No current episode ID found in URL");
-    return null;
+    return { previousEpisodeId: null, nextEpisodeId: null };
   }
 
-  // Fetch the metadata for the current episode
-  return fetch(
-    `https://www.netflix.com/nq/website/memberapi/release/metadata?movieid=${curEpisodeId}`,
-    {
-      credentials: "include", // Important: includes your session cookies
+  try {
+    const response = await fetch(
+      `https://www.netflix.com/nq/website/memberapi/release/metadata?movieid=${curEpisodeId}`,
+      { credentials: "include" }
+    );
+    const data = await response.json();
+    const seasons = Array.isArray(data?.video?.seasons)
+      ? [...data.video.seasons].sort((a, b) => a.seq - b.seq)
+      : [];
+    const episodes = seasons.flatMap((season) =>
+      Array.isArray(season.episodes)
+        ? [...season.episodes].sort((a, b) => a.seq - b.seq)
+        : []
+    );
+    const currentEpisodeIndex = episodes.findIndex(
+      (episode) => episode.id?.toString() === curEpisodeId
+    );
+
+    if (currentEpisodeIndex === -1) {
+      console.log("Current episode not found");
+      return { previousEpisodeId: null, nextEpisodeId: null };
     }
-  )
-    .then((response) => response.json())
-    .then((response) => {
-      const episodes = response.video.seasons.reduce((acc, season) => {
-        if (season.episodes) {
-          acc.push(...season.episodes);
-        }
-        return acc;
-      }, []);
 
-      console.log("Current Episode ID: ", curEpisodeId);
-      document.querySelector('video').disablePictureInPicture = false;
+    return {
+      previousEpisodeId: episodes[currentEpisodeIndex - 1]?.id || null,
+      nextEpisodeId: episodes[currentEpisodeIndex + 1]?.id || null,
+    };
+  } catch (error) {
+    console.error("Error fetching episode metadata:", error);
+    return { previousEpisodeId: null, nextEpisodeId: null };
+  }
+}
 
-      // Find the index of the current episode
-      const curEpisodeIndex = episodes.findIndex(
-        (episode) => episode.id.toString() === curEpisodeId
-      );
-      if (curEpisodeIndex === -1) {
-        console.log("Current episode not found");
-        return null;
-      }
+async function getNextEpisodeId() {
+  const { nextEpisodeId } = await getAdjacentEpisodeIds();
+  return nextEpisodeId;
+}
 
-      // Get the next episode
-      const nextEpisode = episodes[curEpisodeIndex + 1] || null;
-      if (nextEpisode) {
-        return nextEpisode.id;
-      } else {
-        console.log("No next episode found");
-        return null;
-      }
-    })
-    .catch((error) => {
-      console.error("Error fetching metadata:", error);
-      return null;
-    });
+function navigateToEpisode(episodeId) {
+  if (episodeId) {
+    window.location.href = `https://www.netflix.com/watch/${episodeId}`;
+  }
 }
 
 /**
@@ -1900,8 +2250,7 @@ function jumpToNextEpisode() {
   getNextEpisodeId()
     .then((nextEpisodeId) => {
       if (nextEpisodeId) {
-        const nextEpisodeUrl = `https://www.netflix.com/watch/${nextEpisodeId}`;
-        window.location.href = nextEpisodeUrl; // Redirect to the next episode
+        navigateToEpisode(nextEpisodeId);
       } else {
         console.log("No next episode found or error fetching data.");
       }

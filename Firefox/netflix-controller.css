@@ -5,6 +5,126 @@
     display: none !important;
 }
 
+/*
+ * Language Reactor supplies and renders its premium/ASR subtitles outside of
+ * Netflix's native text-track list. When it is present, keep Nikflix's bypass
+ * running but remove the replacement controls and click layer that would cover
+ * or intercept Language Reactor's UI.
+ */
+html.nikflix-language-reactor-compatible #mon-controleur-netflix,
+html.nikflix-language-reactor-compatible #netflix-video-overlay,
+html.nikflix-language-reactor-compatible #netflix-video-area-overlay,
+html.nikflix-language-reactor-compatible #netflix-subtitle-settings,
+html.nikflix-language-reactor-compatible #netflix-back-button,
+html.nikflix-language-reactor-compatible #nikflix-tips-button {
+    display: none !important;
+    pointer-events: none !important;
+}
+
+#nikflix-language-reactor-episode-controls {
+    position: fixed;
+    bottom: 190px;
+    left: 50%;
+    width: min(680px, calc(100vw - 32px));
+    box-sizing: border-box;
+    transform: translate(-50%, 12px);
+    z-index: 10005;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding: 9px 12px 7px;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    border-radius: 12px;
+    background: rgba(12, 12, 12, 0.94);
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity 0.18s ease, transform 0.18s ease, visibility 0.18s;
+    backdrop-filter: blur(8px);
+}
+
+#nikflix-language-reactor-episode-controls.visible,
+#nikflix-language-reactor-episode-controls:hover,
+#nikflix-language-reactor-episode-controls:focus-within {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: translate(-50%, 0);
+}
+
+.nikflix-lr-seek-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+}
+
+#nikflix-lr-seek {
+    flex: 1;
+    min-width: 0;
+    accent-color: #E50914;
+    cursor: ew-resize;
+}
+
+#nikflix-lr-seek:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+#nikflix-lr-seek-time {
+    min-width: 104px;
+    color: white;
+    font: 500 12px/1 'Netflix Sans', 'Helvetica Neue', Arial, sans-serif;
+    text-align: right;
+    white-space: nowrap;
+}
+
+.nikflix-lr-episode-row {
+    display: flex;
+    justify-content: center;
+    gap: 4px;
+}
+
+#nikflix-language-reactor-episode-controls button {
+    width: 38px;
+    height: 34px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    color: white;
+    background: transparent;
+    cursor: pointer;
+}
+
+#nikflix-language-reactor-episode-controls button:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.16);
+}
+
+#nikflix-language-reactor-episode-controls button:focus-visible {
+    outline: 2px solid white;
+    outline-offset: 1px;
+}
+
+#nikflix-language-reactor-episode-controls button:disabled {
+    opacity: 0.3;
+    cursor: default;
+}
+
+html.nikflix-language-reactor-compatible #netflix-episodes-list {
+    position: fixed;
+    top: auto;
+    bottom: 285px;
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    max-height: calc(100vh - 100px);
+    z-index: 10006;
+}
+
 #mon-controleur-netflix {
     position: fixed;
     bottom: 0;
