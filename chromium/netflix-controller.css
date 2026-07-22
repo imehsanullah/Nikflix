@@ -42,6 +42,8 @@ html.nikflix-language-reactor-compatible #nikflix-tips-button {
     pointer-events: none;
     transition: opacity 0.18s ease, transform 0.18s ease, visibility 0.18s;
     backdrop-filter: blur(8px);
+    cursor: grab;
+    touch-action: none;
 }
 
 #nikflix-language-reactor-episode-controls.visible,
@@ -51,6 +53,56 @@ html.nikflix-language-reactor-compatible #nikflix-tips-button {
     visibility: visible;
     pointer-events: auto;
     transform: translate(-50%, 0);
+}
+
+#nikflix-language-reactor-episode-controls.is-positioned {
+    transform: translateY(12px);
+}
+
+#nikflix-language-reactor-episode-controls.is-positioned.visible,
+#nikflix-language-reactor-episode-controls.is-positioned:hover,
+#nikflix-language-reactor-episode-controls.is-positioned:focus-within {
+    transform: translateY(0);
+}
+
+#nikflix-language-reactor-episode-controls.is-dragging {
+    cursor: grabbing;
+    transition: none;
+}
+
+#nikflix-language-reactor-episode-controls.is-vertical {
+    width: 132px;
+    height: min(430px, calc(100vh - 16px));
+}
+
+#nikflix-language-reactor-episode-controls.is-vertical .nikflix-lr-seek-row {
+    flex: 1;
+    min-height: 0;
+    flex-direction: column;
+}
+
+#nikflix-language-reactor-episode-controls.is-vertical #nikflix-lr-seek {
+    flex: 1;
+    width: 18px;
+    height: auto;
+    min-height: 0;
+    writing-mode: vertical-lr;
+    direction: rtl;
+    -webkit-appearance: slider-vertical;
+    appearance: slider-vertical;
+    cursor: ns-resize;
+}
+
+#nikflix-language-reactor-episode-controls.is-vertical #nikflix-lr-seek-time {
+    width: 100%;
+    min-width: 0;
+    font-size: 11px;
+    text-align: center;
+}
+
+#nikflix-language-reactor-episode-controls.is-vertical .nikflix-lr-episode-row {
+    flex-shrink: 0;
+    flex-direction: column;
 }
 
 .nikflix-lr-seek-row {
@@ -272,14 +324,22 @@ html.nikflix-language-reactor-compatible #netflix-episodes-list {
     position: relative;
     transition: height 0.2s ease;
     align-self: center; /* Center vertically within flex container */
+    touch-action: none;
+    user-select: none;
 }
 
-#netflix-barre-container:hover {
+#netflix-barre-container:hover,
+#netflix-barre-container.is-scrubbing {
     height: 6px;
 }
 
-#netflix-barre-container:hover #netflix-barre-progression {
+#netflix-barre-container:hover #netflix-barre-progression,
+#netflix-barre-container.is-scrubbing #netflix-barre-progression {
     background-color: #E50914;
+}
+
+#netflix-barre-container.is-scrubbing {
+    cursor: grabbing;
 }
 
 #netflix-barre-progression {
@@ -304,7 +364,8 @@ html.nikflix-language-reactor-compatible #netflix-episodes-list {
     transition: transform 0.2s ease;
 }
 
-#netflix-barre-container:hover #netflix-barre-progression::after {
+#netflix-barre-container:hover #netflix-barre-progression::after,
+#netflix-barre-container.is-scrubbing #netflix-barre-progression::after {
     transform: translateY(-50%) scale(1);
 }
 

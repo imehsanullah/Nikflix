@@ -67,6 +67,7 @@ let state = {
 
   // Tooltip state
   progressTooltip: null,
+  isProgressSeeking: false,
 
   // Autoplay next episode state
   autoplayNextEpisode: false,
@@ -80,9 +81,52 @@ const CONTROLLER_HIDE_DELAY = 3000; // Hide controller after 3 seconds of inacti
 const SUBTITLE_SETTINGS_ID = "netflix-subtitle-settings";
 const LANGUAGE_REACTOR_COMPATIBILITY_CLASS =
   "nikflix-language-reactor-compatible";
+const LANGUAGE_REACTOR_DOCK_POSITION_KEY =
+  "nikflixLanguageReactorDockPosition";
+const LANGUAGE_REACTOR_DOCK_ORIENTATION_KEY =
+  "nikflixLanguageReactorDockOrientation";
 let languageReactorObserver = null;
 let languageReactorDockHideTimer = null;
 let languageReactorDockListenersReady = false;
+let languageReactorDockPosition = null;
+let languageReactorDockPositionChanged = false;
+let languageReactorDockOrientation = "horizontal";
+let languageReactorDockOrientationChanged = false;
+
+chrome.storage.local.get(
+  [
+    LANGUAGE_REACTOR_DOCK_POSITION_KEY,
+    LANGUAGE_REACTOR_DOCK_ORIENTATION_KEY,
+  ],
+  (result) => {
+    if (chrome.runtime.lastError) return;
+
+    const savedPosition = result[LANGUAGE_REACTOR_DOCK_POSITION_KEY];
+    if (
+      !languageReactorDockPositionChanged &&
+      Number.isFinite(savedPosition?.left) &&
+      Number.isFinite(savedPosition?.top)
+    ) {
+      languageReactorDockPosition = savedPosition;
+    }
+
+    const savedOrientation = result[LANGUAGE_REACTOR_DOCK_ORIENTATION_KEY];
+    if (
+      !languageReactorDockOrientationChanged &&
+      (savedOrientation === "horizontal" || savedOrientation === "vertical")
+    ) {
+      languageReactorDockOrientation = savedOrientation;
+    }
+
+    const controls = document.getElementById(
+      "nikflix-language-reactor-episode-controls"
+    );
+    if (controls) {
+      applyLanguageReactorDockOrientation(controls);
+      positionLanguageReactorDock(controls);
+    }
+  }
+);
 
 // script injecter to seek using progress bar
 function injectScript(fileName) {
@@ -213,6 +257,12 @@ function syncLanguageReactorEpisodeControls(shouldShow) {
           <path fill="currentColor" d="M2 3h2v18H2V3Zm17.71.62C20.71 3 22 3.72 22 4.89v14.22c0 1.17-1.29 1.89-2.29 1.27L8.17 13.28a1.5 1.5 0 0 1 0-2.56L19.71 3.62ZM10 12l10 6.15V5.85L10 12Z"/>
         </svg>
       </button>
+      <button id="nikflix-lr-play-pause" type="button"
+        title="Play" aria-label="Play">
+        <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+          <path fill="currentColor" d="M8 5v14l11-7L8 5Z"/>
+        </svg>
+      </button>
       <button id="nikflix-lr-episodes-button" type="button"
         title="Choose episode" aria-label="Choose episode">
         <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
@@ -225,6 +275,13 @@ function syncLanguageReactorEpisodeControls(shouldShow) {
           <path fill="currentColor" d="M20 3h2v18h-2V3ZM4.29 3.62C3.29 3 2 3.72 2 4.89v14.22c0 1.17 1.29 1.89 2.29 1.27l11.54-7.1a1.5 1.5 0 0 0 0-2.56L4.29 3.62ZM4 18.15V5.85L14 12 4 18.15Z"/>
         </svg>
       </button>
+      <button id="nikflix-lr-orientation-toggle" type="button"
+        title="Switch to vertical layout" aria-label="Switch to vertical layout"
+        aria-pressed="false">
+        <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+          <path fill="currentColor" d="M3 5h18v5H3V5Zm0 9h18v5H3v-5Z"/>
+        </svg>
+      </button>
     </div>
   `;
 
@@ -233,8 +290,12 @@ function syncLanguageReactorEpisodeControls(shouldShow) {
   const previousButton = controls.querySelector(
     "#nikflix-lr-previous-episode"
   );
+  const playPauseButton = controls.querySelector("#nikflix-lr-play-pause");
   const episodesButton = controls.querySelector("#nikflix-lr-episodes-button");
   const nextButton = controls.querySelector("#nikflix-lr-next-episode");
+  const orientationButton = controls.querySelector(
+    "#nikflix-lr-orientation-toggle"
+  );
 
   previousButton.addEventListener("click", () => {
     const episodeId = previousButton.dataset.targetEpisodeId;
@@ -258,6 +319,35 @@ function syncLanguageReactorEpisodeControls(shouldShow) {
   nextButton.addEventListener("click", () => {
     const episodeId = nextButton.dataset.targetEpisodeId;
     if (episodeId) navigateToEpisode(episodeId);
+  });
+
+  playPauseButton.addEventListener("click", () => {
+    const video = document.querySelector("video");
+    if (!video) return;
+
+    if (video.paused) {
+      video.play().catch((error) => {
+        console.warn("Could not start Netflix playback:", error);
+      });
+    } else {
+      video.pause();
+    }
+    updateLanguageReactorPlaybackControl(controls);
+  });
+
+  orientationButton.addEventListener("click", () => {
+    languageReactorDockOrientation =
+      languageReactorDockOrientation === "vertical"
+        ? "horizontal"
+        : "vertical";
+    languageReactorDockOrientationChanged = true;
+    applyLanguageReactorDockOrientation(controls);
+    positionLanguageReactorDock(controls);
+    showLanguageReactorDock(controls);
+    chrome.storage.local.set({
+      [LANGUAGE_REACTOR_DOCK_ORIENTATION_KEY]:
+        languageReactorDockOrientation,
+    });
   });
 
   let seekFrame = null;
@@ -294,7 +384,10 @@ function syncLanguageReactorEpisodeControls(shouldShow) {
   seekInput.addEventListener("pointerup", finishSeeking);
   seekInput.addEventListener("pointercancel", finishSeeking);
 
+  applyLanguageReactorDockOrientation(controls);
+  updateLanguageReactorPlaybackControl(controls);
   document.body.appendChild(controls);
+  setupLanguageReactorDockDragging(controls);
   setupLanguageReactorDockInteraction();
   positionLanguageReactorDock(controls);
   updateLanguageReactorSeekDisplay(controls);
@@ -305,6 +398,7 @@ function syncLanguageReactorEpisodeControls(shouldShow) {
       return;
     }
     updateLanguageReactorSeekDisplay(controls);
+    updateLanguageReactorPlaybackControl(controls);
   }, 250);
 
   getAdjacentEpisodeIds().then(({ previousEpisodeId, nextEpisodeId }) => {
@@ -335,8 +429,128 @@ function getVisibleLanguageReactorBottomPanel() {
   );
 }
 
+function applyLanguageReactorDockOrientation(controls) {
+  if (!controls) return;
+
+  const isVertical = languageReactorDockOrientation === "vertical";
+  controls.classList.toggle("is-vertical", isVertical);
+  controls.dataset.orientation = languageReactorDockOrientation;
+  controls.setAttribute(
+    "aria-label",
+    `Episode navigation, ${languageReactorDockOrientation} layout`
+  );
+
+  const seekInput = controls.querySelector("#nikflix-lr-seek");
+  if (seekInput) {
+    seekInput.setAttribute(
+      "aria-orientation",
+      isVertical ? "vertical" : "horizontal"
+    );
+    if (isVertical) seekInput.setAttribute("orient", "vertical");
+    else seekInput.removeAttribute("orient");
+  }
+
+  const orientationButton = controls.querySelector(
+    "#nikflix-lr-orientation-toggle"
+  );
+  if (!orientationButton) return;
+
+  const nextOrientation = isVertical ? "horizontal" : "vertical";
+  const label = `Switch to ${nextOrientation} layout`;
+  orientationButton.title = label;
+  orientationButton.setAttribute("aria-label", label);
+  orientationButton.setAttribute("aria-pressed", String(isVertical));
+  orientationButton.innerHTML = isVertical
+    ? '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M3 5h18v5H3V5Zm0 9h18v5H3v-5Z"/></svg>'
+    : '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M5 3h5v18H5V3Zm9 0h5v18h-5V3Z"/></svg>';
+}
+
+function clampLanguageReactorDockPosition(controls, position) {
+  const viewportMargin = 8;
+  const maxLeft = Math.max(
+    viewportMargin,
+    window.innerWidth - controls.offsetWidth - viewportMargin
+  );
+  const maxTop = Math.max(
+    viewportMargin,
+    window.innerHeight - controls.offsetHeight - viewportMargin
+  );
+
+  return {
+    left: Math.max(viewportMargin, Math.min(maxLeft, position.left)),
+    top: Math.max(viewportMargin, Math.min(maxTop, position.top)),
+  };
+}
+
+function positionLanguageReactorEpisodesPanel(controls, bottomOffset) {
+  const episodesPanel = document.getElementById("netflix-episodes-list");
+  if (!episodesPanel) return;
+
+  if (!languageReactorDockPosition) {
+    const episodesBottom = bottomOffset + controls.offsetHeight + 10;
+    episodesPanel.style.top = "";
+    episodesPanel.style.bottom = `${episodesBottom}px`;
+    episodesPanel.style.left = "";
+    episodesPanel.style.right = "";
+    episodesPanel.style.transform = "";
+    episodesPanel.style.maxHeight = `${Math.max(
+      160,
+      window.innerHeight - episodesBottom - 20
+    )}px`;
+    return;
+  }
+
+  const controlsRect = controls.getBoundingClientRect();
+  const spaceAbove = controlsRect.top - 18;
+  const spaceBelow = window.innerHeight - controlsRect.bottom - 18;
+  const placeAbove = spaceAbove >= spaceBelow;
+  const availableHeight = Math.max(
+    160,
+    (placeAbove ? spaceAbove : spaceBelow) - 10
+  );
+
+  episodesPanel.style.top = "0px";
+  episodesPanel.style.bottom = "auto";
+  episodesPanel.style.left = "0px";
+  episodesPanel.style.right = "auto";
+  episodesPanel.style.transform = "none";
+  episodesPanel.style.maxHeight = `${availableHeight}px`;
+
+  const panelWidth = episodesPanel.offsetWidth;
+  const panelHeight = episodesPanel.offsetHeight;
+  const left = Math.max(
+    8,
+    Math.min(
+      window.innerWidth - panelWidth - 8,
+      controlsRect.left + (controlsRect.width - panelWidth) / 2
+    )
+  );
+  const top = placeAbove
+    ? Math.max(8, controlsRect.top - panelHeight - 10)
+    : Math.min(
+        window.innerHeight - panelHeight - 8,
+        controlsRect.bottom + 10
+      );
+
+  episodesPanel.style.left = `${left}px`;
+  episodesPanel.style.top = `${Math.max(8, top)}px`;
+}
+
 function positionLanguageReactorDock(controls) {
   if (!controls?.isConnected) return;
+
+  if (languageReactorDockPosition) {
+    languageReactorDockPosition = clampLanguageReactorDockPosition(
+      controls,
+      languageReactorDockPosition
+    );
+    controls.classList.add("is-positioned");
+    controls.style.left = `${languageReactorDockPosition.left}px`;
+    controls.style.top = `${languageReactorDockPosition.top}px`;
+    controls.style.bottom = "auto";
+    positionLanguageReactorEpisodesPanel(controls, 0);
+    return;
+  }
 
   const bottomPanel = getVisibleLanguageReactorBottomPanel();
   const panelRect = bottomPanel?.getBoundingClientRect();
@@ -344,17 +558,92 @@ function positionLanguageReactorDock(controls) {
     ? Math.max(12, window.innerHeight - panelRect.top + 12)
     : 190;
 
+  controls.classList.remove("is-positioned");
+  controls.style.left = "";
+  controls.style.top = "";
   controls.style.bottom = `${bottomOffset}px`;
+  positionLanguageReactorEpisodesPanel(controls, bottomOffset);
+}
 
-  const episodesPanel = document.getElementById("netflix-episodes-list");
-  if (episodesPanel) {
-    const episodesBottom = bottomOffset + controls.offsetHeight + 10;
-    episodesPanel.style.bottom = `${episodesBottom}px`;
-    episodesPanel.style.maxHeight = `${Math.max(
-      160,
-      window.innerHeight - episodesBottom - 20
-    )}px`;
-  }
+function setupLanguageReactorDockDragging(controls) {
+  let activePointerId = null;
+  let dragStarted = false;
+  let pointerStartX = 0;
+  let pointerStartY = 0;
+  let pointerOffsetX = 0;
+  let pointerOffsetY = 0;
+  let initialLeft = 0;
+  let initialTop = 0;
+
+  const finishDragging = (event) => {
+    if (event.pointerId !== activePointerId) return;
+
+    activePointerId = null;
+    delete controls.dataset.dragging;
+    controls.classList.remove("is-dragging");
+
+    if (dragStarted && languageReactorDockPosition) {
+      chrome.storage.local.set({
+        [LANGUAGE_REACTOR_DOCK_POSITION_KEY]: languageReactorDockPosition,
+      });
+    }
+    dragStarted = false;
+  };
+
+  controls.addEventListener("pointerdown", (event) => {
+    if (
+      activePointerId !== null ||
+      !event.isPrimary ||
+      event.button !== 0 ||
+      event.target.closest("button, input, a, select, textarea, label")
+    )
+      return;
+
+    event.preventDefault();
+    const rect = controls.getBoundingClientRect();
+    activePointerId = event.pointerId;
+    pointerStartX = event.clientX;
+    pointerStartY = event.clientY;
+    pointerOffsetX = event.clientX - rect.left;
+    pointerOffsetY = event.clientY - rect.top;
+    initialLeft = rect.left;
+    initialTop = rect.top;
+    controls.dataset.dragging = "true";
+    controls.classList.add("is-dragging");
+    controls.setPointerCapture(event.pointerId);
+    showLanguageReactorDock(controls);
+  });
+
+  controls.addEventListener("pointermove", (event) => {
+    if (event.pointerId !== activePointerId) return;
+
+    event.preventDefault();
+    if (
+      !dragStarted &&
+      Math.hypot(
+        event.clientX - pointerStartX,
+        event.clientY - pointerStartY
+      ) < 4
+    )
+      return;
+
+    if (!dragStarted) {
+      dragStarted = true;
+      languageReactorDockPositionChanged = true;
+      languageReactorDockPosition = { left: initialLeft, top: initialTop };
+    }
+
+    languageReactorDockPosition = {
+      left: event.clientX - pointerOffsetX,
+      top: event.clientY - pointerOffsetY,
+    };
+    positionLanguageReactorDock(controls);
+  });
+
+  controls.addEventListener("pointerup", finishDragging);
+  controls.addEventListener("pointercancel", finishDragging);
+  controls.addEventListener("lostpointercapture", finishDragging);
+  controls.addEventListener("click", (event) => event.stopPropagation());
 }
 
 function showLanguageReactorDock(controls) {
@@ -375,6 +664,7 @@ function scheduleLanguageReactorDockHide(controls) {
       controls?.isConnected &&
       !controls.matches(":hover") &&
       controls.dataset.seeking !== "true" &&
+      controls.dataset.dragging !== "true" &&
       !document.getElementById("netflix-episodes-list")
     ) {
       controls.classList.remove("visible");
@@ -388,12 +678,24 @@ function handleLanguageReactorDockMouseMove(event) {
   );
   if (!controls) return;
 
-  const bottomPanel = getVisibleLanguageReactorBottomPanel();
-  const panelTop = bottomPanel?.getBoundingClientRect().top || window.innerHeight;
-  const horizontalDistance = Math.abs(event.clientX - window.innerWidth / 2);
-  const inRevealZone =
-    event.clientY >= panelTop - 125 &&
-    horizontalDistance <= Math.min(480, window.innerWidth / 2);
+  let inRevealZone;
+  if (languageReactorDockPosition) {
+    const rect = controls.getBoundingClientRect();
+    const revealPadding = 28;
+    inRevealZone =
+      event.clientX >= rect.left - revealPadding &&
+      event.clientX <= rect.right + revealPadding &&
+      event.clientY >= rect.top - revealPadding &&
+      event.clientY <= rect.bottom + revealPadding;
+  } else {
+    const bottomPanel = getVisibleLanguageReactorBottomPanel();
+    const panelTop =
+      bottomPanel?.getBoundingClientRect().top || window.innerHeight;
+    const horizontalDistance = Math.abs(event.clientX - window.innerWidth / 2);
+    inRevealZone =
+      event.clientY >= panelTop - 125 &&
+      horizontalDistance <= Math.min(480, window.innerWidth / 2);
+  }
 
   if (inRevealZone || controls.matches(":hover")) {
     positionLanguageReactorDock(controls);
@@ -416,6 +718,32 @@ function setupLanguageReactorDockInteraction() {
     );
     if (controls) positionLanguageReactorDock(controls);
   });
+}
+
+function updateLanguageReactorPlaybackControl(controls) {
+  if (!controls) return;
+
+  const playPauseButton = controls.querySelector("#nikflix-lr-play-pause");
+  if (!playPauseButton) return;
+
+  const video = document.querySelector("video");
+  if (!video) {
+    playPauseButton.disabled = true;
+    playPauseButton.dataset.playbackState = "unavailable";
+    return;
+  }
+
+  playPauseButton.disabled = false;
+  const playbackState = video.paused ? "paused" : "playing";
+  if (playPauseButton.dataset.playbackState === playbackState) return;
+
+  const label = video.paused ? "Play" : "Pause";
+  playPauseButton.dataset.playbackState = playbackState;
+  playPauseButton.title = label;
+  playPauseButton.setAttribute("aria-label", label);
+  playPauseButton.innerHTML = video.paused
+    ? '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M8 5v14l11-7L8 5Z"/></svg>'
+    : '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M6 5h4v14H6V5Zm8 0h4v14h-4V5Z"/></svg>';
 }
 
 function updateLanguageReactorSeekDisplay(controls) {
@@ -599,7 +927,13 @@ async function showEpisodesList() {
 function updateProgression() {
   const { videoElement, progressionBar, screenTime } = state;
 
-  if (!videoElement || !progressionBar || !screenTime) return;
+  if (
+      !videoElement ||
+      !progressionBar ||
+      !screenTime ||
+      state.isProgressSeeking
+  )
+    return;
 
   // Prefer cached metadata duration (fetched from Netflix metadata API).
   const duration = state.currentEpisodeDuration || videoElement.duration;
@@ -756,6 +1090,7 @@ function cleanController() {
     messageTimer: null,
     isControllerAdded: false,
     isControllerVisible: true,
+    isProgressSeeking: false,
     seekAmount: 10,
 
     // Keep subtitle preferences, reset other subtitle state
@@ -806,7 +1141,8 @@ function showController() {
     if (
         state.controllerElement &&
         !state.videoElement.paused &&
-        !state.subtitleSettingsOpen
+        !state.subtitleSettingsOpen &&
+        !state.isProgressSeeking
     ) {
       state.controllerElement.classList.add("hidden");
 
@@ -1772,21 +2108,98 @@ function addMediaController() {
   };
   state.progressionIntervalId = requestAnimationFrame(rafCallback);
 
-  // Set up Event listener to allow seeking using progress bar
-  barreContainer.addEventListener("click", (e) => {
+  // Allow click-to-seek and pointer dragging across the progress bar.
+  let activePointerId = null;
+  let pendingSeekTime = null;
+  let seekFrameId = null;
+
+  const getSeekTimeAtPosition = (clientX) => {
     const rect = barreContainer.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const percent = (x / rect.width) * 100; // allows us to determine where user wants to seek to
+    const duration =
+        state.currentEpisodeDuration || state.videoElement?.duration || 0;
+    if (!rect.width || !Number.isFinite(duration) || duration <= 0) return null;
 
-    const duration = state.currentEpisodeDuration || state.videoElement.duration || 0;
-    const totalVideoTime = Math.floor(duration) || Math.floor(state.videoElement.duration || 0); // seconds
-    const seekTime = Math.floor((percent / 100) * totalVideoTime * 1000); // ms
+    const x = Math.max(0, Math.min(rect.width, clientX - rect.left));
+    const percent = (x / rect.width) * 100;
+    const seconds = (percent / 100) * duration;
 
-    // Send to injected script for custom seeking
+    state.progressionBar.style.width = `${percent}%`;
+    state.screenTime.textContent = `${timeFormat(seconds)} / ${timeFormat(
+        duration
+    )}`;
+
+    return Math.floor(seconds * 1000);
+  };
+
+  const dispatchPendingSeek = () => {
+    seekFrameId = null;
+    if (pendingSeekTime === null) return;
+
+    const seekTime = pendingSeekTime;
+    pendingSeekTime = null;
     window.dispatchEvent(
         new CustomEvent("netflixSeekTo", { detail: seekTime })
     );
+  };
+
+  const seekAtPosition = (clientX, flush = false) => {
+    const seekTime = getSeekTimeAtPosition(clientX);
+    if (seekTime === null) return;
+
+    pendingSeekTime = seekTime;
+    if (flush) {
+      if (seekFrameId !== null) cancelAnimationFrame(seekFrameId);
+      dispatchPendingSeek();
+    } else if (seekFrameId === null) {
+      seekFrameId = requestAnimationFrame(dispatchPendingSeek);
+    }
+  };
+
+  const finishProgressDrag = (e) => {
+    if (e.pointerId !== activePointerId) return;
+
+    if (e.type === "pointerup") {
+      updateTooltipPosition(e);
+      seekAtPosition(e.clientX, true);
+    } else if (pendingSeekTime !== null) {
+      if (seekFrameId !== null) cancelAnimationFrame(seekFrameId);
+      dispatchPendingSeek();
+    }
+
+    activePointerId = null;
+    state.isProgressSeeking = false;
+    barreContainer.classList.remove("is-scrubbing");
+    if (e.pointerType !== "mouse" || !barreContainer.matches(":hover")) {
+      progressTooltip.removeAttribute("data-visible");
+    }
+    showController();
+  };
+
+  barreContainer.addEventListener("pointerdown", (e) => {
+    if (activePointerId !== null || (e.pointerType === "mouse" && e.button !== 0))
+      return;
+
+    e.preventDefault();
+    activePointerId = e.pointerId;
+    state.isProgressSeeking = true;
+    barreContainer.classList.add("is-scrubbing");
+    showController();
+    barreContainer.setPointerCapture(e.pointerId);
+    progressTooltip.setAttribute("data-visible", "1");
+    updateTooltipPosition(e);
+    seekAtPosition(e.clientX);
   });
+
+  barreContainer.addEventListener("pointermove", (e) => {
+    if (e.pointerId !== activePointerId) return;
+    e.preventDefault();
+    updateTooltipPosition(e);
+    seekAtPosition(e.clientX);
+  });
+
+  barreContainer.addEventListener("pointerup", finishProgressDrag);
+  barreContainer.addEventListener("pointercancel", finishProgressDrag);
+  barreContainer.addEventListener("lostpointercapture", finishProgressDrag);
 
   // Initial auto-hide if video is playing
   if (!state.videoElement.paused) {
