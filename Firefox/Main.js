@@ -70,7 +70,8 @@ let state = {
   isProgressSeeking: false,
 
   // Autoplay next episode state
-  autoplayNextEpisode: false,
+  autoplayNextEpisode: true,
+  isNavigatingToNextEpisode: false,
 };
 
 // Constants
@@ -251,6 +252,16 @@ function syncLanguageReactorEpisodeControls(shouldShow) {
       <span id="nikflix-lr-seek-time">00:00 / 00:00</span>
     </div>
     <div class="nikflix-lr-episode-row">
+      <div class="nikflix-lr-volume-control">
+        <button id="nikflix-lr-volume-button" type="button"
+          title="Mute" aria-label="Mute">
+          <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+            <path fill="currentColor" d="M3 9v6h4l5 5V4L7 9H3Zm11-1.03v8.05A4.5 4.5 0 0 0 16.5 12 4.5 4.5 0 0 0 14 7.97ZM14 3.23v2.06A7 7 0 0 1 19 12a7 7 0 0 1-5 6.7v2.07A9 9 0 0 0 21 12a9 9 0 0 0-7-8.77Z"/>
+          </svg>
+        </button>
+        <input id="nikflix-lr-volume" type="range" min="0" max="100"
+          step="1" value="100" aria-label="Volume">
+      </div>
       <button id="nikflix-lr-previous-episode" type="button"
         title="Previous episode" aria-label="Previous episode" disabled>
         <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
@@ -287,6 +298,8 @@ function syncLanguageReactorEpisodeControls(shouldShow) {
 
   const seekInput = controls.querySelector("#nikflix-lr-seek");
   const seekTime = controls.querySelector("#nikflix-lr-seek-time");
+  const volumeButton = controls.querySelector("#nikflix-lr-volume-button");
+  const volumeInput = controls.querySelector("#nikflix-lr-volume");
   const previousButton = controls.querySelector(
     "#nikflix-lr-previous-episode"
   );
@@ -296,6 +309,37 @@ function syncLanguageReactorEpisodeControls(shouldShow) {
   const orientationButton = controls.querySelector(
     "#nikflix-lr-orientation-toggle"
   );
+
+  let lastAudibleVolume = document.querySelector("video")?.volume || 1;
+
+  volumeButton.addEventListener("click", () => {
+    const video = document.querySelector("video");
+    if (!video) return;
+
+    const shouldUnmute = video.muted || video.volume === 0;
+    if (shouldUnmute) {
+      if (video.volume === 0) video.volume = lastAudibleVolume;
+      video.muted = false;
+    } else {
+      lastAudibleVolume = video.volume;
+      video.muted = true;
+    }
+
+    updateLanguageReactorVolumeControl(controls);
+    showLanguageReactorDock(controls);
+  });
+
+  volumeInput.addEventListener("input", () => {
+    const video = document.querySelector("video");
+    if (!video) return;
+
+    const volume = Number(volumeInput.value) / 100;
+    video.volume = volume;
+    video.muted = volume === 0;
+    if (volume > 0) lastAudibleVolume = volume;
+    updateLanguageReactorVolumeControl(controls);
+    showLanguageReactorDock(controls);
+  });
 
   previousButton.addEventListener("click", () => {
     const episodeId = previousButton.dataset.targetEpisodeId;
@@ -386,6 +430,7 @@ function syncLanguageReactorEpisodeControls(shouldShow) {
 
   applyLanguageReactorDockOrientation(controls);
   updateLanguageReactorPlaybackControl(controls);
+  updateLanguageReactorVolumeControl(controls);
   document.body.appendChild(controls);
   setupLanguageReactorDockDragging(controls);
   setupLanguageReactorDockInteraction();
@@ -399,6 +444,7 @@ function syncLanguageReactorEpisodeControls(shouldShow) {
     }
     updateLanguageReactorSeekDisplay(controls);
     updateLanguageReactorPlaybackControl(controls);
+    updateLanguageReactorVolumeControl(controls);
   }, 250);
 
   getAdjacentEpisodeIds().then(({ previousEpisodeId, nextEpisodeId }) => {
@@ -744,6 +790,39 @@ function updateLanguageReactorPlaybackControl(controls) {
   playPauseButton.innerHTML = video.paused
     ? '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M8 5v14l11-7L8 5Z"/></svg>'
     : '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M6 5h4v14H6V5Zm8 0h4v14h-4V5Z"/></svg>';
+}
+
+function updateLanguageReactorVolumeControl(controls) {
+  if (!controls) return;
+
+  const volumeButton = controls.querySelector("#nikflix-lr-volume-button");
+  const volumeInput = controls.querySelector("#nikflix-lr-volume");
+  if (!volumeButton || !volumeInput) return;
+
+  const video = document.querySelector("video");
+  if (!video) {
+    volumeButton.disabled = true;
+    volumeInput.disabled = true;
+    return;
+  }
+
+  volumeButton.disabled = false;
+  volumeInput.disabled = false;
+  const isMuted = video.muted || video.volume === 0;
+  const volumePercent = isMuted ? 0 : Math.round(video.volume * 100);
+  const label = isMuted ? "Unmute" : "Mute";
+
+  volumeInput.value = volumePercent;
+  volumeInput.title = `Volume: ${volumePercent}%`;
+  const volumeState = isMuted ? "muted" : "audible";
+  if (volumeButton.dataset.volumeState === volumeState) return;
+
+  volumeButton.dataset.volumeState = volumeState;
+  volumeButton.title = label;
+  volumeButton.setAttribute("aria-label", label);
+  volumeButton.innerHTML = isMuted
+    ? '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M3 9v6h4l5 5V4L7 9H3Zm13.59 3L19 14.41 20.41 13 18 10.59 20.41 8 19 6.59 16.59 9 14.17 6.59 12.76 8l2.41 2.59L12.76 13 14.17 14.41 16.59 12Z"/></svg>'
+    : '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M3 9v6h4l5 5V4L7 9H3Zm11-1.03v8.05A4.5 4.5 0 0 0 16.5 12 4.5 4.5 0 0 0 14 7.97ZM14 3.23v2.06A7 7 0 0 1 19 12a7 7 0 0 1-5 6.7v2.07A9 9 0 0 0 21 12a9 9 0 0 0-7-8.77Z"/></svg>';
 }
 
 function updateLanguageReactorSeekDisplay(controls) {
@@ -1092,6 +1171,7 @@ function cleanController() {
     isControllerVisible: true,
     isProgressSeeking: false,
     seekAmount: 10,
+    isNavigatingToNextEpisode: false,
 
     // Keep subtitle preferences, reset other subtitle state
     subtitleEnabled: state.subtitleEnabled,
@@ -1786,15 +1866,22 @@ function addMediaController() {
   // Volume control
   const volumeContainer = document.createElement("div");
   volumeContainer.id = "netflix-volume-container";
+  let lastAudibleVolume =
+    state.videoElement.volume > 0 ? state.videoElement.volume : 1;
 
-  const volumeIcon = document.createElement("div");
+  const volumeIcon = document.createElement("button");
   volumeIcon.id = "netflix-volume-icon";
+  volumeIcon.type = "button";
+  volumeIcon.title = "Mute";
+  volumeIcon.setAttribute("aria-label", "Mute");
   volumeIcon.innerHTML =
-      '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.84-5 6.7v2.07c4-.91 7-4.49 7-8.77 0-4.28-3-7.86-7-8.77M16.5 12c0-1.77-1-3.29-2.5-4.03V16c1.5-.71 2.5-2.24 2.5-4M3 9v6h4l5 5V4L7 9H3z" fill="white"/></svg>';
+    '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.84-5 6.7v2.07c4-.91 7-4.49 7-8.77 0-4.28-3-7.86-7-8.77M16.5 12c0-1.77-1-3.29-2.5-4.03V16c1.5-.71 2.5-2.24 2.5-4M3 9v6h4l5 5V4L7 9H3z" fill="white"/></svg>';
 
   // Sync icon with actual video state on init
   if (state.videoElement.muted || state.videoElement.volume === 0) {
     volumeIcon.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12 4L9.91 6.09 12 8.18M4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.26c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.32 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9" fill="white"/></svg>';
+    volumeIcon.title = "Unmute";
+    volumeIcon.setAttribute("aria-label", "Unmute");
   }
 
   const volumeSliderContainer = document.createElement("div");
@@ -1805,7 +1892,12 @@ function addMediaController() {
   state.volumeSlider.id = "netflix-volume-slider";
   state.volumeSlider.min = "0";
   state.volumeSlider.max = "100";
+  state.volumeSlider.step = "1";
   state.volumeSlider.value = state.videoElement.muted ? 0 : state.videoElement.volume * 100;
+  state.volumeSlider.setAttribute("aria-label", "Volume");
+  state.volumeSlider.title = `Volume: ${Math.round(
+    Number(state.volumeSlider.value)
+  )}%`;
 
   const handleControlsClick = (e) => {
     if (
@@ -1827,13 +1919,20 @@ function addMediaController() {
     ) {
       toggleFullScreen();
     } else if (
-        e.target === volumeIcon ||
-        e.target.closest("#netflix-volume-icon")
+      e.target === volumeIcon ||
+      e.target.closest("#netflix-volume-icon")
     ) {
-      state.videoElement.muted = !state.videoElement.muted;
-      volumeIcon.innerHTML = state.videoElement.muted
-          ? '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12 4L9.91 6.09 12 8.18M4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.26c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.32 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9" fill="white"/></svg>'
-          : '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.84-5 6.7v2.07c4-.91 7-4.49 7-8.77 0-4.28-3-7.86-7-8.77M16.5 12c0-1.77-1-3.29-2.5-4.03V16c1.5-.71 2.5-2.24 2.5-4M3 9v6h4l5 5V4L7 9H3z" fill="white"/></svg>';
+      const shouldUnmute =
+        state.videoElement.muted || state.videoElement.volume === 0;
+      if (shouldUnmute) {
+        if (state.videoElement.volume === 0) {
+          state.videoElement.volume = lastAudibleVolume;
+        }
+        state.videoElement.muted = false;
+      } else {
+        lastAudibleVolume = state.videoElement.volume;
+        state.videoElement.muted = true;
+      }
     } else if (
         e.target === nextEpisodeButton ||
         e.target.closest("#netflix-next-episode")
@@ -1873,9 +1972,11 @@ function addMediaController() {
     const volume = e.target.value / 100;
     state.videoElement.volume = volume;
     state.videoElement.muted = volume === 0;
+    if (volume > 0) lastAudibleVolume = volume;
+    state.volumeSlider.title = `Volume: ${Math.round(volume * 100)}%`;
     volumeIcon.innerHTML =
-        volume === 0
-            ? '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12 4L9.91 6.09 12 8.18M4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.26c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.32 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9" fill="white"/></svg>'
+      volume === 0
+        ? '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12 4L9.91 6.09 12 8.18M4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.26c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.32 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9" fill="white"/></svg>'
             : '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.84-5 6.7v2.07c4-.91 7-4.49 7-8.77 0-4.28-3-7.86-7-8.77M16.5 12c0-1.77-1-3.29-2.5-4.03V16c1.5-.71 2.5-2.24 2.5-4M3 9v6h4l5 5V4L7 9H3z" fill="white"/></svg>';
   });
 
@@ -1917,28 +2018,30 @@ function addMediaController() {
   // === Autoplay Next Episode Toggle ===
   const autoplayToggleButton = document.createElement("button");
   autoplayToggleButton.id = "netflix-autoplay-toggle";
-  autoplayToggleButton.title = "Autoplay: OFF";
   autoplayToggleButton.innerHTML = `
   <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 -960 960 960"><path fill="white" d="M380-300v-360l280 180zM480-40q-108 0-202.5-49.5T120-228v108H40v-240h240v80h-98q51 75 129.5 117.5T480-120q115 0 208.5-66T820-361l78 18q-45 136-160 219.5T480-40M42-520q7-67 32-128.5T143-762l57 57q-32 41-52 87.5T123-520zm214-241-57-57q53-44 114-69.5T440-918v80q-51 5-97 25t-87 52m449 0q-41-32-87.5-52T520-838v-80q67 6 128.5 31T762-818zm133 241q-5-51-25-97.5T761-705l57-57q44 52 69 113.5T918-520z"/></svg>
 `;
 
-  // Load autoplay preference from storage
-  browser.storage.local.get(["autoplayNextEpisode"], (result) => {
-    if (result.autoplayNextEpisode !== undefined) {
-      state.autoplayNextEpisode = result.autoplayNextEpisode;
-      updateAutoplayButton();
-    }
-  });
-
   function updateAutoplayButton() {
-    if (state.autoplayNextEpisode) {
-      autoplayToggleButton.title = "Autoplay: ON";
-      autoplayToggleButton.style.opacity = "1";
-    } else {
-      autoplayToggleButton.title = "Autoplay: OFF";
-      autoplayToggleButton.style.opacity = "0.6";
-    }
+    const isEnabled = state.autoplayNextEpisode;
+    autoplayToggleButton.title = `Autoplay next episode: ${
+      isEnabled ? "On" : "Off"
+    }`;
+    autoplayToggleButton.setAttribute("aria-label", autoplayToggleButton.title);
+    autoplayToggleButton.setAttribute("aria-pressed", String(isEnabled));
+    autoplayToggleButton.classList.toggle("is-active", isEnabled);
   }
+
+  // Autoplay is on by default, while preserving an explicit saved preference.
+  updateAutoplayButton();
+  browser.storage.local.get(["autoplayNextEpisode"], (result) => {
+    if (typeof result.autoplayNextEpisode === "boolean") {
+      state.autoplayNextEpisode = result.autoplayNextEpisode;
+    } else {
+      browser.storage.local.set({ autoplayNextEpisode: true });
+    }
+    updateAutoplayButton();
+  });
 
   autoplayToggleButton.addEventListener("click", () => {
     state.autoplayNextEpisode = !state.autoplayNextEpisode;
@@ -1968,24 +2071,31 @@ function addMediaController() {
     }
   });
 
-  // Listen for video end event for autoplay next episode
-  state.videoElement.addEventListener("ended", () => {
-    if (state.autoplayNextEpisode) {
-      showMessage("Playing next episode...");
-      setTimeout(() => {
-        jumpToNextEpisode();
-      }, 1500);
+  // Listen for video end event for autoplay next episode.
+  state.videoElement.addEventListener("ended", async () => {
+    if (!state.autoplayNextEpisode) return;
+
+    showMessage("Playing next episode...");
+    const didNavigate = await jumpToNextEpisode();
+    if (!didNavigate) {
+      showMessage("No next episode available");
     }
   });
 
   state.videoElement.addEventListener("volumechange", () => {
     const isMuted = state.videoElement.muted || state.videoElement.volume === 0;
+    if (!isMuted) lastAudibleVolume = state.videoElement.volume;
 
     if (state.volumeSlider) {
       state.volumeSlider.value = isMuted ? 0 : state.videoElement.volume * 100;
+      state.volumeSlider.title = `Volume: ${Math.round(
+        Number(state.volumeSlider.value)
+      )}%`;
     }
 
     if (volumeIcon) {
+      volumeIcon.title = isMuted ? "Unmute" : "Mute";
+      volumeIcon.setAttribute("aria-label", volumeIcon.title);
       volumeIcon.innerHTML = isMuted
           ? '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12 4L9.91 6.09 12 8.18M4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.26c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.32 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9" fill="white"/></svg>'
           : '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.84-5 6.7v2.07c4-.91 7-4.49 7-8.77 0-4.28-3-7.86-7-8.77M16.5 12c0-1.77-1-3.29-2.5-4.03V16c1.5-.71 2.5-2.24 2.5-4M3 9v6h4l5 5V4L7 9H3z" fill="white"/></svg>';
@@ -2661,19 +2771,24 @@ function fetchAndCacheCurrentEpisodeDuration() {
       });
 }
 
-function jumpToNextEpisode() {
-  getNextEpisodeId()
-    .then((nextEpisodeId) => {
-      if (nextEpisodeId) {
-        navigateToEpisode(nextEpisodeId);
-        } else {
-          console.log("No next episode found or error fetching data.");
-        }
-      })
-      .catch((error) => {
-        console.error("Error jumping to next episode:", error);
-      });
-  console.log("Next episode triggered....");
+async function jumpToNextEpisode() {
+  if (state.isNavigatingToNextEpisode) return false;
+
+  state.isNavigatingToNextEpisode = true;
+  try {
+    const nextEpisodeId = await getNextEpisodeId();
+    if (!nextEpisodeId) {
+      state.isNavigatingToNextEpisode = false;
+      return false;
+    }
+
+    navigateToEpisode(nextEpisodeId);
+    return true;
+  } catch (error) {
+    state.isNavigatingToNextEpisode = false;
+    console.error("Error jumping to next episode:", error);
+    return false;
+  }
 }
 
 //disable controller

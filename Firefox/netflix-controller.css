@@ -103,6 +103,22 @@ html.nikflix-language-reactor-compatible #nikflix-tips-button {
 #nikflix-language-reactor-episode-controls.is-vertical .nikflix-lr-episode-row {
     flex-shrink: 0;
     flex-direction: column;
+    align-items: center;
+}
+
+#nikflix-language-reactor-episode-controls.is-vertical .nikflix-lr-volume-control {
+    flex-direction: column;
+    gap: 2px;
+}
+
+#nikflix-language-reactor-episode-controls.is-vertical #nikflix-lr-volume {
+    width: 18px;
+    height: 64px;
+    writing-mode: vertical-lr;
+    direction: rtl;
+    -webkit-appearance: slider-vertical;
+    appearance: slider-vertical;
+    cursor: ns-resize;
 }
 
 .nikflix-lr-seek-row {
@@ -134,8 +150,31 @@ html.nikflix-language-reactor-compatible #nikflix-tips-button {
 
 .nikflix-lr-episode-row {
     display: flex;
+    align-items: center;
     justify-content: center;
     gap: 4px;
+}
+
+.nikflix-lr-volume-control {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+#nikflix-lr-volume {
+    width: 92px;
+    accent-color: #E50914;
+    cursor: ew-resize;
+}
+
+#nikflix-lr-volume:focus-visible {
+    outline: 2px solid white;
+    outline-offset: 1px;
+}
+
+#nikflix-lr-volume:disabled {
+    opacity: 0.4;
+    cursor: default;
 }
 
 #nikflix-language-reactor-episode-controls button {
@@ -279,6 +318,7 @@ html.nikflix-language-reactor-compatible #netflix-episodes-list {
 #netflix-play-pause,
 #netflix-plein-ecran,
 #netflix-next-episode,
+#netflix-autoplay-toggle,
 #netflix-subtitle-toggle,
 #netflix-remove-toggle {
     background-color: transparent;
@@ -297,6 +337,7 @@ html.nikflix-language-reactor-compatible #netflix-episodes-list {
 
 #netflix-play-pause:hover,
 #netflix-plein-ecran:hover,
+#netflix-autoplay-toggle:hover,
 #netflix-subtitle-toggle:hover,
 #netflix-remove-toggle:hover {
     background-color: rgba(255, 255, 255, 0.1);
@@ -305,6 +346,7 @@ html.nikflix-language-reactor-compatible #netflix-episodes-list {
 
 #netflix-play-pause:active,
 #netflix-plein-ecran:active,
+#netflix-autoplay-toggle:active,
 #netflix-subtitle-toggle:active,
 #netflix-remove-toggle:active {
     transform: scale(0.95);
@@ -381,9 +423,14 @@ html.nikflix-language-reactor-compatible #netflix-episodes-list {
     align-items: center;
     margin-left: 10px;
     position: relative;
+    flex: 0 0 auto;
 }
 
 #netflix-volume-icon {
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: white;
     width: 40px;
     height: 40px;
     border-radius: 50%;
@@ -399,16 +446,11 @@ html.nikflix-language-reactor-compatible #netflix-episodes-list {
 }
 
 #netflix-volume-slider-container {
-    width: 0;
-    overflow: hidden;
-    transition: width 0.3s ease;
+    width: 96px;
     height: 40px;
     display: flex;
     align-items: center;
-}
-
-#netflix-volume-container:hover #netflix-volume-slider-container {
-    width: 100px;
+    flex: 0 0 96px;
 }
 
 #netflix-volume-slider {
@@ -420,6 +462,8 @@ html.nikflix-language-reactor-compatible #netflix-episodes-list {
     margin-left: 10px;
     -webkit-appearance: none;
     appearance: none;
+    cursor: pointer;
+    accent-color: #E50914;
 }
 
 #netflix-volume-slider::-webkit-slider-thumb {
@@ -443,6 +487,22 @@ html.nikflix-language-reactor-compatible #netflix-episodes-list {
 
 #netflix-volume-slider:hover {
     height: 5px;
+}
+
+#netflix-volume-icon:focus-visible,
+#netflix-volume-slider:focus-visible,
+#netflix-autoplay-toggle:focus-visible {
+    outline: 2px solid white;
+    outline-offset: 2px;
+}
+
+#netflix-autoplay-toggle {
+    opacity: 0.55;
+}
+
+#netflix-autoplay-toggle.is-active {
+    background-color: rgba(229, 9, 20, 0.35);
+    opacity: 1;
 }
 
 .controls-left, .controls-right {
