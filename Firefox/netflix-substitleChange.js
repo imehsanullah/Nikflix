@@ -1,28 +1,32 @@
-window.addEventListener("GetSubtitleTracksList",()=>{
-    try{
-        const videoPlayer = netflix.appContext.state.playerApp.getAPI().videoPlayer;
-        const player = videoPlayer.getVideoPlayerBySessionId(videoPlayer.getAllPlayerSessionIds()[0]);
-        const SubstitleTracksObject = player.getTextTrackList()
-        window.postMessage({
-            type: "FROM_SUBSTITLECHANGE_SCRIPT",
-            substitleTracks: SubstitleTracksObject,
-        }, "*");
-    } catch (err){
-        console.error("[Netflix Ext] Get Substitle TracksList failed\"", err)
-    }
-})
+function getActiveNetflixPlayer() {
+    const videoPlayer =
+        window.netflix?.appContext?.state?.playerApp?.getAPI?.()?.videoPlayer;
+    const sessionIds = videoPlayer?.getAllPlayerSessionIds?.() || [];
+    if (!sessionIds.length) return null;
 
-// change audio language
+    return videoPlayer.getVideoPlayerBySessionId(sessionIds[0]) || null;
+}
+
+window.addEventListener("GetSubtitleTracksList", () => {
+    const player = getActiveNetflixPlayer();
+    if (!player?.getTextTrackList) return;
+
+    const subtitleTracks = player.getTextTrackList();
+    window.postMessage({
+        type: "FROM_SUBSTITLECHANGE_SCRIPT",
+        substitleTracks: subtitleTracks,
+    }, "*");
+});
+
 window.addEventListener("netflixSubtitleChange", (e) => {
-    console.log("e",e)
-    const SubstileLanguageKey = e.detail;
-    console.log("SubstileLanguageKey", SubstileLanguageKey)
     try {
-        const videoPlayer = netflix.appContext.state.playerApp.getAPI().videoPlayer;
-        const player = videoPlayer.getVideoPlayerBySessionId(videoPlayer.getAllPlayerSessionIds()[0]);
-        player.setTextTrack(player.getTextTrackList()[SubstileLanguageKey])
+        const player = getActiveNetflixPlayer();
+        const subtitleTracks = player?.getTextTrackList?.();
+        const subtitleTrack = subtitleTracks?.[Number(e.detail)];
+        if (!subtitleTrack) return;
 
+        player.setTextTrack(subtitleTrack);
     } catch (err) {
-        console.error("[Netflix Ext] Substile change failed", err);
+        console.error("[Netflix Ext] subtitle change failed", err);
     }
 });

@@ -2252,11 +2252,14 @@ function removeElementsByClasses(classesNames) {
  * Main function to initialize or cleanup the controller
  */
 function doYourJob() {
-  //get audio trackliste
-  window.dispatchEvent(new CustomEvent("GetAudioTracksList"));
-  //get substitle trackliste
-  window.dispatchEvent(new CustomEvent("GetSubtitleTracksList"));
   if (isOnNetflixWatch()) {
+    // Language Reactor owns the audio/subtitle UI while compatibility mode is
+    // active. Otherwise request Netflix tracks only on an actual watch page.
+    if (!isLanguageReactorPresent()) {
+      window.dispatchEvent(new CustomEvent("GetAudioTracksList"));
+      window.dispatchEvent(new CustomEvent("GetSubtitleTracksList"));
+    }
+
     removeElementsByClasses(CLASSES_TO_REMOVE);
 
     // Use debounce technique to prevent multiple calls
