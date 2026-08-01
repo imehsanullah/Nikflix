@@ -87,6 +87,8 @@ const LANGUAGE_REACTOR_DOCK_POSITION_KEY =
   "nikflixLanguageReactorDockPosition";
 const LANGUAGE_REACTOR_DOCK_ORIENTATION_KEY =
   "nikflixLanguageReactorDockOrientation";
+const AUTO_GERMAN_ENABLED_KEY = "autoGermanEnabled";
+const AUTO_GERMAN_STATUS_KEY = "autoGermanLastStatus";
 let languageReactorObserver = null;
 let languageReactorDockHideTimer = null;
 let languageReactorDockListenersReady = false;
@@ -216,6 +218,66 @@ function setupLanguageReactorCompatibility() {
   });
 }
 
+function updateAutoGermanDockButton(controls, enabled, status) {
+  const button = controls?.querySelector("#nikflix-lr-auto-german");
+  if (!button) return;
+
+  const stateName = enabled ? status?.state || "ready" : "disabled";
+  let label = enabled
+    ? "Auto German enabled"
+    : "Auto German disabled";
+
+  if (enabled && status?.state === "waiting") {
+    label = "Auto German: selecting German tracks";
+  } else if (enabled && status?.state === "applied") {
+    label =
+      status.subtitleKind === "asr-pro"
+        ? "Auto German: German audio and ASR Pro subtitles selected"
+        : "Auto German: German audio and standard subtitles selected";
+  } else if (
+    enabled &&
+    (status?.state === "partial" || status?.state === "error")
+  ) {
+    label = `Auto German: ${status.message || "German tracks unavailable"}`;
+  }
+
+  button.dataset.status = stateName;
+  button.setAttribute("aria-pressed", String(enabled));
+  button.setAttribute("aria-label", label);
+  button.title = `${label}. Click to ${enabled ? "disable" : "enable"}.`;
+}
+
+function refreshAutoGermanDockButton(controls) {
+  chrome.storage.local.get(
+    [AUTO_GERMAN_ENABLED_KEY, AUTO_GERMAN_STATUS_KEY],
+    (result) => {
+      if (!controls?.isConnected || chrome.runtime.lastError) return;
+      const savedStatus = result[AUTO_GERMAN_STATUS_KEY];
+      updateAutoGermanDockButton(
+        controls,
+        result[AUTO_GERMAN_ENABLED_KEY] !== false,
+        savedStatus?.watchId === controls.dataset.episodeId
+          ? savedStatus
+          : null
+      );
+    }
+  );
+}
+
+chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (
+    areaName !== "local" ||
+    (!changes[AUTO_GERMAN_ENABLED_KEY] &&
+      !changes[AUTO_GERMAN_STATUS_KEY])
+  ) {
+    return;
+  }
+
+  refreshAutoGermanDockButton(
+    document.getElementById("nikflix-language-reactor-episode-controls")
+  );
+});
+
 /**
  * Keep episode navigation available without restoring Nikflix's bottom player
  * controls, which would cover Language Reactor's subtitle panel.
@@ -287,6 +349,11 @@ function syncLanguageReactorEpisodeControls(shouldShow) {
           <path fill="currentColor" d="M20 3h2v18h-2V3ZM4.29 3.62C3.29 3 2 3.72 2 4.89v14.22c0 1.17 1.29 1.89 2.29 1.27l11.54-7.1a1.5 1.5 0 0 0 0-2.56L4.29 3.62ZM4 18.15V5.85L14 12 4 18.15Z"/>
         </svg>
       </button>
+      <button id="nikflix-lr-auto-german" type="button"
+        title="Auto German enabled" aria-label="Auto German enabled"
+        aria-pressed="true" data-status="ready">
+        <span aria-hidden="true">DE</span>
+      </button>
       <button id="nikflix-lr-orientation-toggle" type="button"
         title="Switch to vertical layout" aria-label="Switch to vertical layout"
         aria-pressed="false">
@@ -307,6 +374,9 @@ function syncLanguageReactorEpisodeControls(shouldShow) {
   const playPauseButton = controls.querySelector("#nikflix-lr-play-pause");
   const episodesButton = controls.querySelector("#nikflix-lr-episodes-button");
   const nextButton = controls.querySelector("#nikflix-lr-next-episode");
+  const autoGermanButton = controls.querySelector(
+    "#nikflix-lr-auto-german"
+  );
   const orientationButton = controls.querySelector(
     "#nikflix-lr-orientation-toggle"
   );
@@ -364,6 +434,22 @@ function syncLanguageReactorEpisodeControls(shouldShow) {
   nextButton.addEventListener("click", () => {
     const episodeId = nextButton.dataset.targetEpisodeId;
     if (episodeId) navigateToEpisode(episodeId);
+  });
+
+  autoGermanButton.addEventListener("click", () => {
+    chrome.storage.local.get([AUTO_GERMAN_ENABLED_KEY], (result) => {
+      if (chrome.runtime.lastError) return;
+
+      const nextEnabled = result[AUTO_GERMAN_ENABLED_KEY] === false;
+      chrome.storage.local.set(
+        { [AUTO_GERMAN_ENABLED_KEY]: nextEnabled },
+        () => {
+          if (chrome.runtime.lastError) return;
+          updateAutoGermanDockButton(controls, nextEnabled, null);
+          showLanguageReactorDock(controls);
+        }
+      );
+    });
   });
 
   playPauseButton.addEventListener("click", () => {
@@ -433,6 +519,7 @@ function syncLanguageReactorEpisodeControls(shouldShow) {
   updateLanguageReactorPlaybackControl(controls);
   updateLanguageReactorVolumeControl(controls);
   document.body.appendChild(controls);
+  refreshAutoGermanDockButton(controls);
   setupLanguageReactorDockDragging(controls);
   setupLanguageReactorDockInteraction();
   positionLanguageReactorDock(controls);

@@ -1,7 +1,7 @@
 {
   "name": "Nikflix (Household Bypass)",
   "description": "Bypass the account-sharing restrictions on Netflix.",
-  "version": "1.9.3",
+  "version": "1.9.4",
   "manifest_version": 3,
   "default_locale": "en",
   "action": {
@@ -23,7 +23,7 @@
   ],
   "content_scripts": [
     {
-      "js": ["Main.js"],
+      "js": ["auto-german-core.js", "Main.js", "auto-german.js"],
       "css": ["netflix-controller.css"],
       "matches": [
         "*://*.netflix.com/*"
