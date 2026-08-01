@@ -32,6 +32,7 @@ https://nikflix.hergol.me
 - Bypasses Netflix account-sharing restrictions
 - Works directly in the browser with no complex configuration
 -  Get Around the Netflix Password-Sharing Ban (Netflix household).
+- Chromium: optionally selects German Netflix audio and prefers Language Reactor's German ASR Pro subtitles, with standard German subtitles as a fallback.
 <p align="center">
   <img src="assets/demo.png" alt="DEMO" width="300"/>
 </p>
@@ -39,6 +40,9 @@ https://nikflix.hergol.me
 ----
 
 # 📝 Changelog
+
+## [1.9.4] - 2026-07-31
+- ✓ Chromium: added persistent Auto German selection for Language Reactor, including German audio, ASR Pro subtitle preference, standard German fallback, and automatic reapplication after autoplay or Next navigation.
 
 ## [1.9.3] - 2026-05-12
 - ✓ Fix: resolved service worker crashes and improved compatibility with the Teleparty sidebar (thanks to [RenatoGarciaLopes](https://github.com/RenatoGarciaLopes))
